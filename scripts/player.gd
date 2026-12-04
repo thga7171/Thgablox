@@ -67,8 +67,8 @@ func _physics_process(delta: float) -> void:
         input_dir = hud.move_vector
     else:
         input_dir = Input.get_vector("ui_left", "ui_right", "ui_up", "ui_down")
-    var forward = Vector3(sin(camera_yaw), 0, cos(camera_yaw))
-    var right = Vector3(forward.z, 0, -forward.x)
+    var forward = Vector3(-sin(camera_yaw), 0, -cos(camera_yaw))
+    var right = Vector3(-forward.z, 0, forward.x)
     var direction = (right * input_dir.x + forward * input_dir.y).normalized()
     velocity.x = direction.x * speed
     velocity.z = direction.z * speed
