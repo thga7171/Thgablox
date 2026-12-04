@@ -1,0 +1,18 @@
+; Thgablox - native 3D iOS starter project
+config_version=5
+
+[application]
+config/name="Thgablox"
+run/main_scene="res://scenes/main.tscn"
+
+[display]
+window/size/viewport_width=1170
+window/size/viewport_height=2532
+window/handheld/orientation=1
+window/stretch/mode="canvas_items"
+
+[rendering]
+renderer/rendering_method="mobile"
+renderer/rendering_method.mobile="mobile"
+textures/default_filters/use_nearest_mipmap_filter=false
+environment/defaults/default_clear_color=Color(0.43, 0.68, 0.92, 1)
