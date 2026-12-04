@@ -11,11 +11,14 @@ func _ready() -> void:
     player.set_script(PlayerScript)
     add_child(player)
     player.position = Vector3(0, 1.2, 5)
-    var hud = CanvasLayer.new()
+    var hud = Control.new()
     hud.name = "MobileHUD"
+    hud.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
     hud.set_script(HudScript)
-    add_child(hud)
-    player.hud = hud
+    var hud_layer = CanvasLayer.new()
+    hud_layer.add_child(hud)
+    add_child(hud_layer)
+    player.set("hud", hud)
 
 func _make_environment() -> void:
     var world = WorldEnvironment.new()
