@@ -1,4 +1,4 @@
-extends CanvasLayer
+extends Control
 
 var move_vector := Vector2.ZERO
 var jump_requested := false
