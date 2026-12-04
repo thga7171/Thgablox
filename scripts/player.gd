@@ -1,6 +1,6 @@
 extends CharacterBody3D
 
-var hud: CanvasLayer
+var hud
 var speed := 8.0
 var jump_velocity := 8.0
 var gravity := 22.0
