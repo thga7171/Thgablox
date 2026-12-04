@@ -1,0 +1,154 @@
+name: Build Thgablox iOS IPA
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "**.gd"
+      - "**.tscn"
+      - "**.godot"
+      - "export_presets.cfg"
+      - ".github/workflows/build-ios.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build-ios:
+    runs-on: macos-14
+    timeout-minutes: 45
+    env:
+      GODOT_VERSION: "4.4.1"
+      IOS_TEAM_ID: ${{ secrets.IOS_TEAM_ID }}
+      IOS_CERTIFICATE_BASE64: ${{ secrets.IOS_CERTIFICATE_BASE64 }}
+      IOS_CERTIFICATE_PASSWORD: ${{ secrets.IOS_CERTIFICATE_PASSWORD }}
+      IOS_PROVISION_PROFILE_BASE64: ${{ secrets.IOS_PROVISION_PROFILE_BASE64 }}
+      IOS_BUNDLE_ID: "com.thga7171.thgablox"
+
+    steps:
+      - name: Check out game
+        uses: actions/checkout@v4
+
+      - name: Install Godot and iOS export templates
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/godot" "$RUNNER_TEMP/templates"
+          curl -L --fail --retry 3 \
+            "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_macos.universal.zip" \
+            -o "$RUNNER_TEMP/godot/godot.zip"
+          unzip -q "$RUNNER_TEMP/godot/godot.zip" -d "$RUNNER_TEMP/godot"
+          GODOT_APP="$(find "$RUNNER_TEMP/godot" -maxdepth 2 -name Godot.app -print -quit)"
+          test -n "$GODOT_APP"
+          echo "GODOT_BIN=$GODOT_APP/Contents/MacOS/Godot" >> "$GITHUB_ENV"
+
+          curl -L --fail --retry 3 \
+            "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_export_templates.tpz" \
+            -o "$RUNNER_TEMP/templates/templates.tpz"
+          unzip -q "$RUNNER_TEMP/templates/templates.tpz" -d "$RUNNER_TEMP/templates/unpacked"
+          TEMPLATE_DIR="$HOME/Library/Application Support/Godot/export_templates/${GODOT_VERSION}.stable"
+          mkdir -p "$TEMPLATE_DIR"
+          cp -R "$RUNNER_TEMP/templates/unpacked/templates/." "$TEMPLATE_DIR/"
+
+      - name: Validate project and create Xcode project
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build/ios
+          "$GODOT_BIN" --headless --editor --path . --quit
+          "$GODOT_BIN" --headless --path . --export-release "iOS" build/ios/Thgablox.zip
+          mkdir -p build/ios/xcode
+          unzip -q build/ios/Thgablox.zip -d build/ios/xcode
+          PROJECT="$(find build/ios/xcode -name '*.xcodeproj' -print -quit)"
+          if [ -z "$PROJECT" ]; then
+            echo "Godot did not create an Xcode project. Check the export log and preset."
+            find build/ios -maxdepth 4 -type f | head -100
+            exit 1
+          fi
+          echo "XCODE_PROJECT=$PROJECT" >> "$GITHUB_ENV"
+
+      - name: Build and sign IPA when Apple signing secrets are configured
+        id: signing
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -z "$IOS_TEAM_ID" ] || [ -z "$IOS_CERTIFICATE_BASE64" ] || [ -z "$IOS_CERTIFICATE_PASSWORD" ] || [ -z "$IOS_PROVISION_PROFILE_BASE64" ]; then
+            echo "Apple signing secrets are not configured. Creating the Xcode project artifact instead of an installable IPA."
+            ditto -c -k --sequesterRsrc --keepParent build/ios/xcode build/Thgablox-Xcode-Project.zip
+            echo "artifact=build/Thgablox-Xcode-Project.zip" >> "$GITHUB_OUTPUT"
+            echo "ipa_ready=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          KEYCHAIN_PATH="$RUNNER_TEMP/thgablox-build.keychain-db"
+          KEYCHAIN_PASSWORD="$(openssl rand -hex 24)"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security list-keychains -d user -s "$KEYCHAIN_PATH" login.keychain-db
+
+          echo "$IOS_CERTIFICATE_BASE64" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
+          security import "$RUNNER_TEMP/certificate.p12" -k "$KEYCHAIN_PATH" -P "$IOS_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+
+          echo "$IOS_PROVISION_PROFILE_BASE64" | base64 --decode > "$RUNNER_TEMP/profile.mobileprovision"
+          security cms -D -i "$RUNNER_TEMP/profile.mobileprovision" > "$RUNNER_TEMP/profile.plist"
+          PROFILE_UUID=$(/usr/libexec/PlistBuddy -c 'Print UUID' "$RUNNER_TEMP/profile.plist")
+          mkdir -p "$HOME/Library/MobileDevice/Provisioning Profiles"
+          cp "$RUNNER_TEMP/profile.mobileprovision" "$HOME/Library/MobileDevice/Provisioning Profiles/$PROFILE_UUID.mobileprovision"
+
+          xcodebuild \
+            -project "$XCODE_PROJECT" \
+            -scheme Thgablox \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -archivePath "$PWD/build/Thgablox.xcarchive" \
+            DEVELOPMENT_TEAM="$IOS_TEAM_ID" \
+            CODE_SIGN_STYLE=Manual \
+            CODE_SIGN_IDENTITY="Apple Development" \
+            PROVISIONING_PROFILE="$PROFILE_UUID" \
+            archive
+
+          cat > "$RUNNER_TEMP/ExportOptions.plist" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>method</key><string>development</string>
+            <key>signingStyle</key><string>manual</string>
+            <key>teamID</key><string>$IOS_TEAM_ID</string>
+            <key>provisioningProfiles</key>
+            <dict><key>$IOS_BUNDLE_ID</key><string>$PROFILE_UUID</string></dict>
+          </dict>
+          </plist>
+          PLIST
+
+          mkdir -p build/ipa
+          xcodebuild -exportArchive \
+            -archivePath "$PWD/build/Thgablox.xcarchive" \
+            -exportPath "$PWD/build/ipa" \
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist"
+          IPA_PATH="$(find build/ipa -name '*.ipa' -print -quit)"
+          test -n "$IPA_PATH"
+          echo "artifact=$IPA_PATH" >> "$GITHUB_OUTPUT"
+          echo "ipa_ready=true" >> "$GITHUB_OUTPUT"
+
+      - name: Upload IPA or Xcode project
+        uses: actions/upload-artifact@v4
+        with:
+          name: Thgablox-iOS-build
+          path: ${{ steps.signing.outputs.artifact }}
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Build result
+        if: always()
+        shell: bash
+        run: |
+          if [ "${{ steps.signing.outputs.ipa_ready }}" = "true" ]; then
+            echo "IPA created successfully."
+          else
+            echo "No signed IPA was created. Add the Apple signing secrets listed in README.md and run this workflow again."
+          fi
