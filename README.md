@@ -26,3 +26,28 @@ This repository contains the Godot source project. It is not an IPA yet. Exporti
 
 ## Planned next
 Avatar customisation, enterable buildings, interactive objects, saving, and online multiplayer.
+
+
+## Build an iPhone IPA with GitHub Actions
+
+The workflow is at `.github/workflows/build-ios.yml`. It runs on macOS because Apple's iOS build tools require macOS and Xcode.
+
+### Run it
+1. Open the repository's **Actions** tab.
+2. Choose **Build Thgablox iOS IPA**.
+3. Tap **Run workflow**.
+4. When the run finishes, open it and find **Thgablox-iOS-build** under Artifacts.
+
+Without Apple signing secrets, the workflow uploads an Xcode project ZIP instead of pretending to create an installable IPA.
+
+### Apple signing secrets needed for an installable development IPA
+Add these in **Settings → Secrets and variables → Actions → New repository secret**:
+
+- `IOS_TEAM_ID`: your Apple Developer Team ID.
+- `IOS_CERTIFICATE_BASE64`: your Apple Development certificate exported as a password-protected `.p12`, then Base64 encoded.
+- `IOS_CERTIFICATE_PASSWORD`: the password used for that `.p12`.
+- `IOS_PROVISION_PROFILE_BASE64`: an iOS Development provisioning profile for bundle ID `com.thga7171.thgablox`, Base64 encoded.
+
+Keep certificates and passwords private. Never paste them into chat or commit them to the repository. A development provisioning profile also needs to include the iPhone that will install the app.
+
+The workflow uses Godot 4.4.1 and Xcode on a GitHub-hosted macOS runner. Godot exports an Xcode project first; Xcode then signs and packages the IPA.
