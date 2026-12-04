@@ -56,6 +56,13 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p build/ios
+          if [ -n "$IOS_TEAM_ID" ]; then
+            if [[ ! "$IOS_TEAM_ID" =~ ^[A-Z0-9]{10}$ ]]; then
+              echo "IOS_TEAM_ID must be the 10-character Apple Developer Team ID."
+              exit 1
+            fi
+            sed -i '' "s/ABCDE12XYZ/$IOS_TEAM_ID/g" export_presets.cfg
+          fi
           "$GODOT_BIN" --headless --editor --path . --quit
           "$GODOT_BIN" --headless --path . --export-release "iOS" build/ios/Thgablox.zip
           mkdir -p build/ios/xcode
